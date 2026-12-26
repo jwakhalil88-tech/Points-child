@@ -1,0 +1,533 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isFamilyParent(familyId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/families/$(familyId)) &&
+        get(/databases/$(database)/documents/families/$(familyId)).data.parentUid == request.auth.uid;
+    }
+
+    function isChildOwnerInFamily(familyId, childId) {
+      let fam = get(/databases/$(database)/documents/families/$(familyId)).data;
+      return isSignedIn() && (
+        (childId == 'jawa' && 'jawaUid' in fam && fam.jawaUid == request.auth.uid) ||
+        (childId == 'emma' && 'emmaUid' in fam && fam.emmaUid == request.auth.uid)
+      );
+    }
+
+    function isValidTargetChild(val) {
+      return val is string && (val == 'all' || val == 'jawa' || val == 'emma');
+    }
+
+    function isValidChildId(val) {
+      return val is string && (val == 'jawa' || val == 'emma');
+    }
+
+    function isValidMemberUids(list) {
+      return list is list && list.size() >= 1 && list.size() <= 3 && (list[0] is string);
+    }
+
+    function isValidDateKey(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidMemberLink(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        isValidId(data.familyId) &&
+        data.role is string && (data.role == 'parent' || data.role == 'jawa' || data.role == 'emma') &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInviteCode(data) {
+      return isValidId(data.familyId) &&
+        data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFamily(data) {
+      return data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+        data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 24 &&
+        data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 80 &&
+        (!('jawaUid' in data) || (data.jawaUid is string && data.jawaUid.size() >= 1 && data.jawaUid.size() <= 128)) &&
+        (!('emmaUid' in data) || (data.emmaUid is string && data.emmaUid.size() >= 1 && data.emmaUid.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidParentSecurity(data) {
+      return data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+        data.passwordSaltHex is string && data.passwordSaltHex.size() >= 16 && data.passwordSaltHex.size() <= 128 &&
+        data.passwordHashHex is string && data.passwordHashHex.size() >= 32 && data.passwordHashHex.size() <= 256 &&
+        data.iterations is int && data.iterations >= 10000 && data.iterations <= 500000 &&
+        data.biometricEnabled is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidJoinRequest(data) {
+      return data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+        data.requesterUid is string && data.requesterUid.size() >= 1 && data.requesterUid.size() <= 128 &&
+        isValidChildId(data.requestedChild) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.status is string && (data.status == 'pending' || data.status == 'approved' || data.status == 'rejected') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChildProfile(data) {
+      return data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+        isValidChildId(data.childId) &&
+        (!('childUid' in data) || (data.childUid is string && data.childUid.size() >= 1 && data.childUid.size() <= 128)) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+        isValidDateKey(data.birthDateIso) &&
+        data.totalPoints is int && data.totalPoints >= 0 && data.totalPoints <= 10000000 &&
+        data.lifetimeEarned is int && data.lifetimeEarned >= 0 && data.lifetimeEarned <= 10000000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPointLog(data) {
+      return data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+        isValidChildId(data.childId) &&
+        (!('childUid' in data) || (data.childUid is string && data.childUid.size() >= 1 && data.childUid.size() <= 128)) &&
+        data.delta is int && data.delta != 0 && data.delta >= -100000 && data.delta <= 100000 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 160 &&
+        data.category is string && (data.category == 'reward' || data.category == 'penalty' || data.category == 'task' || data.category == 'redemption' || data.category == 'bonus') &&
+        isValidDateKey(data.dateKey) &&
+        data.weekKey is string && data.weekKey.size() >= 6 && data.weekKey.size() <= 10 &&
+        data.monthKey is string && data.monthKey.size() == 7 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidRewardItem(data) {
+      return data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+        isValidMemberUids(data.memberUids) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.pricePoints is int && data.pricePoints >= 1 && data.pricePoints <= 1000000 &&
+        data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
+        isValidTargetChild(data.targetChild) &&
+        data.available is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDiscountCampaign(data) {
+      return data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+        isValidMemberUids(data.memberUids) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.percent is int && data.percent >= 1 && data.percent <= 90 &&
+        isValidDateKey(data.startDateKey) &&
+        isValidDateKey(data.endDateKey) &&
+        data.startDateKey <= data.endDateKey &&
+        isValidTargetChild(data.targetChild) &&
+        data.occasion is string && (data.occasion == 'birthday' || data.occasion == 'holiday' || data.occasion == 'special') &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDailyTask(data) {
+      return data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+        isValidMemberUids(data.memberUids) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.points is int && data.points >= 1 && data.points <= 10000 &&
+        data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
+        isValidTargetChild(data.targetChild) &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTaskCompletion(data) {
+      return data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+        isValidChildId(data.childId) &&
+        data.childUid is string && data.childUid.size() >= 1 && data.childUid.size() <= 128 &&
+        isValidId(data.taskId) &&
+        data.taskTitle is string && data.taskTitle.size() >= 1 && data.taskTitle.size() <= 80 &&
+        data.points is int && data.points >= 1 && data.points <= 10000 &&
+        isValidDateKey(data.dateKey) &&
+        data.status is string && (data.status == 'pending' || data.status == 'approved' || data.status == 'rejected') &&
+        (!('parentNote' in data) || (data.parentNote is string && data.parentNote.size() <= 160)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRedemptionOrder(data) {
+      return data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+        isValidChildId(data.childId) &&
+        data.childUid is string && data.childUid.size() >= 1 && data.childUid.size() <= 128 &&
+        isValidId(data.rewardId) &&
+        data.rewardTitle is string && data.rewardTitle.size() >= 1 && data.rewardTitle.size() <= 80 &&
+        data.originalPoints is int && data.originalPoints >= 1 && data.originalPoints <= 1000000 &&
+        data.discountPercent is int && data.discountPercent >= 0 && data.discountPercent <= 90 &&
+        data.finalPoints is int && data.finalPoints >= 1 && data.finalPoints <= data.originalPoints &&
+        (!('discountTitle' in data) || (data.discountTitle is string && data.discountTitle.size() <= 80)) &&
+        data.status is string && (data.status == 'pending' || data.status == 'approved' || data.status == 'delivered' || data.status == 'rejected') &&
+        (!('parentNote' in data) || (data.parentNote is string && data.parentNote.size() <= 160)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- COLLECTIONS ---
+
+    match /member_links/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() && isValidId(userId) &&
+        isValidMemberLink(incoming()) &&
+        incoming().keys().hasAll(['userId', 'familyId', 'role', 'displayName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'familyId', 'role', 'displayName', 'createdAt', 'updatedAt']) &&
+        incoming().userId == userId &&
+        (
+          (incoming().role == 'parent' && userId == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/families/$(incoming().familyId)).data.parentUid == request.auth.uid) ||
+          ((incoming().role == 'jawa' || incoming().role == 'emma') &&
+            isFamilyParent(incoming().familyId))
+        );
+
+      allow update: if isSignedIn() && isValidId(userId) &&
+        isValidMemberLink(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().familyId == existing().familyId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().role != 'parent' &&
+        isFamilyParent(existing().familyId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) &&
+        (request.auth.uid == userId || isFamilyParent(existing().familyId));
+    }
+
+    match /invite_codes/{code} {
+      allow get: if isSignedIn() && isValidId(code) && code.size() >= 6 && code.size() <= 24;
+      allow list: if false;
+
+      allow create: if isSignedIn() && isValidId(code) &&
+        isValidInviteCode(incoming()) &&
+        incoming().keys().hasAll(['familyId', 'parentUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['familyId', 'parentUid', 'createdAt']) &&
+        incoming().parentUid == request.auth.uid &&
+        incoming().familyId == code &&
+        getAfter(/databases/$(database)/documents/families/$(code)).data.parentUid == request.auth.uid;
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(code) && existing().parentUid == request.auth.uid;
+    }
+
+    match /families/{familyId} {
+      allow get: if isSignedIn() && isValidId(familyId) && (
+        existing().parentUid == request.auth.uid ||
+        ('jawaUid' in existing() && existing().jawaUid == request.auth.uid) ||
+        ('emmaUid' in existing() && existing().emmaUid == request.auth.uid)
+      );
+      allow list: if false;
+
+      allow create: if isSignedIn() && isValidId(familyId) &&
+        isValidFamily(incoming()) &&
+        incoming().keys().hasAll(['parentUid', 'inviteCode', 'familyName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['parentUid', 'inviteCode', 'familyName', 'jawaUid', 'emmaUid', 'createdAt', 'updatedAt']) &&
+        incoming().parentUid == request.auth.uid &&
+        incoming().inviteCode == familyId;
+
+      allow update: if isSignedIn() && isValidId(familyId) &&
+        isValidFamily(incoming()) &&
+        existing().parentUid == request.auth.uid &&
+        incoming().parentUid == existing().parentUid &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['familyName', 'jawaUid', 'emmaUid', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(familyId) && existing().parentUid == request.auth.uid;
+
+      // Parent-only security credentials doc (salted PBKDF2 hash + biometric flag)
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(familyId) && docId == 'parent_security' && existing().parentUid == request.auth.uid;
+        allow list: if false;
+
+        allow create: if isSignedIn() && isValidId(familyId) && docId == 'parent_security' &&
+          isValidParentSecurity(incoming()) &&
+          incoming().keys().hasAll(['parentUid', 'passwordSaltHex', 'passwordHashHex', 'iterations', 'biometricEnabled', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['parentUid', 'passwordSaltHex', 'passwordHashHex', 'iterations', 'biometricEnabled', 'createdAt', 'updatedAt']) &&
+          incoming().parentUid == request.auth.uid &&
+          isFamilyParent(familyId);
+
+        allow update: if isSignedIn() && isValidId(familyId) && docId == 'parent_security' &&
+          isValidParentSecurity(incoming()) &&
+          existing().parentUid == request.auth.uid &&
+          incoming().parentUid == existing().parentUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['passwordSaltHex', 'passwordHashHex', 'iterations', 'biometricEnabled', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(familyId) && docId == 'parent_security' && existing().parentUid == request.auth.uid;
+      }
+
+      // Join requests from daughters' devices
+      match /join_requests/{requesterUid} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(requesterUid) && (
+          requesterUid == request.auth.uid || existing().parentUid == request.auth.uid
+        );
+        allow list: if isSignedIn() && resource.data.parentUid == request.auth.uid;
+
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(requesterUid) &&
+          isValidJoinRequest(incoming()) &&
+          incoming().keys().hasAll(['parentUid', 'requesterUid', 'requestedChild', 'displayName', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['parentUid', 'requesterUid', 'requestedChild', 'displayName', 'status', 'createdAt', 'updatedAt']) &&
+          requesterUid == request.auth.uid &&
+          incoming().requesterUid == request.auth.uid &&
+          incoming().status == 'pending' &&
+          exists(/databases/$(database)/documents/families/$(familyId)) &&
+          get(/databases/$(database)/documents/families/$(familyId)).data.parentUid == incoming().parentUid;
+
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(requesterUid) &&
+          isValidJoinRequest(incoming()) &&
+          existing().parentUid == request.auth.uid &&
+          existing().status == 'pending' &&
+          incoming().parentUid == existing().parentUid &&
+          incoming().requesterUid == existing().requesterUid &&
+          incoming().requestedChild == existing().requestedChild &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(requesterUid) && (
+          requesterUid == request.auth.uid || existing().parentUid == request.auth.uid
+        );
+      }
+
+      // Strictly isolated child profiles (jawa CANNOT read emma and vice-versa)
+      match /children/{childId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidChildId(childId) && (
+          existing().parentUid == request.auth.uid ||
+          ('childUid' in existing() && existing().childUid == request.auth.uid)
+        );
+        allow list: if isSignedIn() && resource.data.parentUid == request.auth.uid;
+
+        allow create: if isSignedIn() && isValidId(familyId) && isValidChildId(childId) &&
+          isValidChildProfile(incoming()) &&
+          incoming().keys().hasAll(['parentUid', 'childId', 'name', 'birthDateIso', 'totalPoints', 'lifetimeEarned', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['parentUid', 'childId', 'childUid', 'name', 'birthDateIso', 'totalPoints', 'lifetimeEarned', 'createdAt', 'updatedAt']) &&
+          incoming().parentUid == request.auth.uid &&
+          incoming().childId == childId &&
+          isFamilyParent(familyId);
+
+        allow update: if isSignedIn() && isValidId(familyId) && isValidChildId(childId) &&
+          isValidChildProfile(incoming()) &&
+          existing().parentUid == request.auth.uid &&
+          incoming().parentUid == existing().parentUid &&
+          incoming().childId == existing().childId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['childUid', 'name', 'birthDateIso', 'totalPoints', 'lifetimeEarned', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // Point ledger (strictly per child + parent)
+      match /point_logs/{logId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(logId) && (
+          existing().parentUid == request.auth.uid ||
+          ('childUid' in existing() && existing().childUid == request.auth.uid)
+        );
+        allow list: if isSignedIn() && (
+          resource.data.parentUid == request.auth.uid ||
+          resource.data.childUid == request.auth.uid
+        );
+
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(logId) &&
+          isValidPointLog(incoming()) &&
+          incoming().keys().hasAll(['parentUid', 'childId', 'delta', 'reason', 'category', 'dateKey', 'weekKey', 'monthKey', 'createdAt']) &&
+          incoming().keys().hasOnly(['parentUid', 'childId', 'childUid', 'delta', 'reason', 'category', 'dateKey', 'weekKey', 'monthKey', 'createdAt']) &&
+          incoming().parentUid == request.auth.uid &&
+          isFamilyParent(familyId);
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(logId) && existing().parentUid == request.auth.uid;
+      }
+
+      // Store rewards (parent writes; family members listed in memberUids read)
+      match /rewards/{rewardId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(rewardId) && (
+          request.auth.uid in existing().memberUids
+        );
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(rewardId) &&
+          isValidRewardItem(incoming()) &&
+          incoming().keys().hasAll(['parentUid', 'memberUids', 'title', 'description', 'pricePoints', 'iconKey', 'targetChild', 'available', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['parentUid', 'memberUids', 'title', 'description', 'pricePoints', 'iconKey', 'targetChild', 'available', 'createdAt', 'updatedAt']) &&
+          incoming().parentUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          isFamilyParent(familyId);
+
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(rewardId) &&
+          isValidRewardItem(incoming()) &&
+          existing().parentUid == request.auth.uid &&
+          incoming().parentUid == existing().parentUid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'title', 'description', 'pricePoints', 'iconKey', 'targetChild', 'available', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(rewardId) && existing().parentUid == request.auth.uid;
+      }
+
+      // Percentage discount windows
+      match /discounts/{discountId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(discountId) && (
+          request.auth.uid in existing().memberUids
+        );
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(discountId) &&
+          isValidDiscountCampaign(incoming()) &&
+          incoming().keys().hasAll(['parentUid', 'memberUids', 'title', 'percent', 'startDateKey', 'endDateKey', 'targetChild', 'occasion', 'active', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['parentUid', 'memberUids', 'title', 'percent', 'startDateKey', 'endDateKey', 'targetChild', 'occasion', 'active', 'createdAt', 'updatedAt']) &&
+          incoming().parentUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          isFamilyParent(familyId);
+
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(discountId) &&
+          isValidDiscountCampaign(incoming()) &&
+          existing().parentUid == request.auth.uid &&
+          incoming().parentUid == existing().parentUid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'title', 'percent', 'startDateKey', 'endDateKey', 'targetChild', 'occasion', 'active', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(discountId) && existing().parentUid == request.auth.uid;
+      }
+
+      // Recurring daily tasks
+      match /daily_tasks/{taskId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(taskId) && (
+          request.auth.uid in existing().memberUids
+        );
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(taskId) &&
+          isValidDailyTask(incoming()) &&
+          incoming().keys().hasAll(['parentUid', 'memberUids', 'title', 'description', 'points', 'iconKey', 'targetChild', 'active', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['parentUid', 'memberUids', 'title', 'description', 'points', 'iconKey', 'targetChild', 'active', 'createdAt', 'updatedAt']) &&
+          incoming().parentUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          isFamilyParent(familyId);
+
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(taskId) &&
+          isValidDailyTask(incoming()) &&
+          existing().parentUid == request.auth.uid &&
+          incoming().parentUid == existing().parentUid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'title', 'description', 'points', 'iconKey', 'targetChild', 'active', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(taskId) && existing().parentUid == request.auth.uid;
+      }
+
+      // Daily task completions (child submits pending; parent approves/rejects)
+      match /task_completions/{completionId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(completionId) && (
+          existing().parentUid == request.auth.uid || existing().childUid == request.auth.uid
+        );
+        allow list: if isSignedIn() && (
+          resource.data.parentUid == request.auth.uid || resource.data.childUid == request.auth.uid
+        );
+
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(completionId) &&
+          isValidTaskCompletion(incoming()) &&
+          incoming().keys().hasAll(['parentUid', 'childId', 'childUid', 'taskId', 'taskTitle', 'points', 'dateKey', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['parentUid', 'childId', 'childUid', 'taskId', 'taskTitle', 'points', 'dateKey', 'status', 'parentNote', 'createdAt', 'updatedAt']) &&
+          incoming().childUid == request.auth.uid &&
+          incoming().status == 'pending' &&
+          get(/databases/$(database)/documents/families/$(familyId)).data.parentUid == incoming().parentUid &&
+          isChildOwnerInFamily(familyId, incoming().childId) &&
+          exists(/databases/$(database)/documents/families/$(familyId)/daily_tasks/$(incoming().taskId)) &&
+          get(/databases/$(database)/documents/families/$(familyId)/daily_tasks/$(incoming().taskId)).data.points == incoming().points;
+
+        // Terminal state lock: once approved/rejected, status cannot change again
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(completionId) &&
+          isValidTaskCompletion(incoming()) &&
+          existing().parentUid == request.auth.uid &&
+          existing().status == 'pending' &&
+          incoming().parentUid == existing().parentUid &&
+          incoming().childId == existing().childId &&
+          incoming().childUid == existing().childUid &&
+          incoming().taskId == existing().taskId &&
+          incoming().points == existing().points &&
+          incoming().dateKey == existing().dateKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'parentNote', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(completionId) && existing().parentUid == request.auth.uid;
+      }
+
+      // Gift redemptions (child submits pending with verified price; parent approves/delivers/rejects)
+      match /redemptions/{orderId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(orderId) && (
+          existing().parentUid == request.auth.uid || existing().childUid == request.auth.uid
+        );
+        allow list: if isSignedIn() && (
+          resource.data.parentUid == request.auth.uid || resource.data.childUid == request.auth.uid
+        );
+
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(orderId) &&
+          isValidRedemptionOrder(incoming()) &&
+          incoming().keys().hasAll(['parentUid', 'childId', 'childUid', 'rewardId', 'rewardTitle', 'originalPoints', 'discountPercent', 'finalPoints', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['parentUid', 'childId', 'childUid', 'rewardId', 'rewardTitle', 'originalPoints', 'discountPercent', 'finalPoints', 'discountTitle', 'status', 'parentNote', 'createdAt', 'updatedAt']) &&
+          incoming().childUid == request.auth.uid &&
+          incoming().status == 'pending' &&
+          get(/databases/$(database)/documents/families/$(familyId)).data.parentUid == incoming().parentUid &&
+          isChildOwnerInFamily(familyId, incoming().childId) &&
+          exists(/databases/$(database)/documents/families/$(familyId)/rewards/$(incoming().rewardId)) &&
+          get(/databases/$(database)/documents/families/$(familyId)/rewards/$(incoming().rewardId)).data.pricePoints == incoming().originalPoints;
+
+        // Terminal state lock: delivered/rejected cannot be reopened
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(orderId) &&
+          isValidRedemptionOrder(incoming()) &&
+          existing().parentUid == request.auth.uid &&
+          (existing().status == 'pending' || existing().status == 'approved') &&
+          incoming().parentUid == existing().parentUid &&
+          incoming().childId == existing().childId &&
+          incoming().childUid == existing().childUid &&
+          incoming().rewardId == existing().rewardId &&
+          incoming().originalPoints == existing().originalPoints &&
+          incoming().discountPercent == existing().discountPercent &&
+          incoming().finalPoints == existing().finalPoints &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'parentNote', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(orderId) && existing().parentUid == request.auth.uid;
+      }
+    }
+  }
+}

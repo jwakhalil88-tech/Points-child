@@ -1,0 +1,8 @@
+{
+  "name": "Remix Points my children",
+  "description": "تطبيق عائلي لمكافأة جوى وإيما بالنقاط والمهام اليومية ومتجر الهدايا مع مزامنة مباشرة بين أجهزة العائلة وحماية ببصمة الأب.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

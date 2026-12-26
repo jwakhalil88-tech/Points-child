@@ -1,0 +1,254 @@
+{
+  "entities": {
+    "MemberLink": {
+      "title": "MemberLink",
+      "description": "Maps a Google-authenticated user UID to a family ID and assigned role.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "familyId": { "type": "string", "description": "Parent family document ID / invite code" },
+        "role": { "type": "string", "enum": ["parent", "jawa", "emma"] },
+        "displayName": { "type": "string", "description": "User display name" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "familyId", "role", "displayName", "createdAt", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Maps an 8-character family invite code to familyId and parentUid with no PII.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "parentUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["familyId", "parentUid", "createdAt"]
+    },
+    "Family": {
+      "title": "Family",
+      "description": "Root family document storing parent and linked child UIDs.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "familyName": { "type": "string" },
+        "jawaUid": { "type": "string" },
+        "emmaUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["parentUid", "inviteCode", "familyName", "createdAt", "updatedAt"]
+    },
+    "ParentSecurity": {
+      "title": "ParentSecurity",
+      "description": "Salted PBKDF2-SHA256 verifier and biometric setting accessible strictly to the parent UID.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string" },
+        "passwordSaltHex": { "type": "string" },
+        "passwordHashHex": { "type": "string" },
+        "iterations": { "type": "integer" },
+        "biometricEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["parentUid", "passwordSaltHex", "passwordHashHex", "iterations", "biometricEnabled", "createdAt", "updatedAt"]
+    },
+    "JoinRequest": {
+      "title": "JoinRequest",
+      "description": "Pending request from a child device to link to Jawa or Emma.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string" },
+        "requesterUid": { "type": "string" },
+        "requestedChild": { "type": "string", "enum": ["jawa", "emma"] },
+        "displayName": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["parentUid", "requesterUid", "requestedChild", "displayName", "status", "createdAt", "updatedAt"]
+    },
+    "ChildProfile": {
+      "title": "ChildProfile",
+      "description": "Private profile and point balance for Jawa or Emma.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string" },
+        "childId": { "type": "string", "enum": ["jawa", "emma"] },
+        "childUid": { "type": "string" },
+        "name": { "type": "string" },
+        "birthDateIso": { "type": "string" },
+        "totalPoints": { "type": "integer" },
+        "lifetimeEarned": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["parentUid", "childId", "name", "birthDateIso", "totalPoints", "lifetimeEarned", "createdAt", "updatedAt"]
+    },
+    "PointLog": {
+      "title": "PointLog",
+      "description": "Point award or deduction ledger entry scoped to one child.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string" },
+        "childId": { "type": "string", "enum": ["jawa", "emma"] },
+        "childUid": { "type": "string" },
+        "delta": { "type": "integer" },
+        "reason": { "type": "string" },
+        "category": { "type": "string", "enum": ["reward", "penalty", "task", "redemption", "bonus"] },
+        "dateKey": { "type": "string" },
+        "weekKey": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["parentUid", "childId", "delta", "reason", "category", "dateKey", "weekKey", "monthKey", "createdAt"]
+    },
+    "RewardItem": {
+      "title": "RewardItem",
+      "description": "Gift available in the family rewards store.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "pricePoints": { "type": "integer" },
+        "iconKey": { "type": "string" },
+        "targetChild": { "type": "string", "enum": ["all", "jawa", "emma"] },
+        "available": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["parentUid", "memberUids", "title", "description", "pricePoints", "iconKey", "targetChild", "available", "createdAt", "updatedAt"]
+    },
+    "DiscountCampaign": {
+      "title": "DiscountCampaign",
+      "description": "Percentage discount window for birthdays or special occasions.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "percent": { "type": "integer" },
+        "startDateKey": { "type": "string" },
+        "endDateKey": { "type": "string" },
+        "targetChild": { "type": "string", "enum": ["all", "jawa", "emma"] },
+        "occasion": { "type": "string", "enum": ["birthday", "holiday", "special"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["parentUid", "memberUids", "title", "percent", "startDateKey", "endDateKey", "targetChild", "occasion", "active", "createdAt", "updatedAt"]
+    },
+    "DailyTask": {
+      "title": "DailyTask",
+      "description": "Recurring daily task configured by the parent.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "points": { "type": "integer" },
+        "iconKey": { "type": "string" },
+        "targetChild": { "type": "string", "enum": ["all", "jawa", "emma"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["parentUid", "memberUids", "title", "description", "points", "iconKey", "targetChild", "active", "createdAt", "updatedAt"]
+    },
+    "TaskCompletion": {
+      "title": "TaskCompletion",
+      "description": "Child completion submission for a recurring daily task awaiting parent approval.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string" },
+        "childId": { "type": "string", "enum": ["jawa", "emma"] },
+        "childUid": { "type": "string" },
+        "taskId": { "type": "string" },
+        "taskTitle": { "type": "string" },
+        "points": { "type": "integer" },
+        "dateKey": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "parentNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["parentUid", "childId", "childUid", "taskId", "taskTitle", "points", "dateKey", "status", "createdAt", "updatedAt"]
+    },
+    "RedemptionOrder": {
+      "title": "RedemptionOrder",
+      "description": "Gift redemption order submitted by a child awaiting parent approval and delivery.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string" },
+        "childId": { "type": "string", "enum": ["jawa", "emma"] },
+        "childUid": { "type": "string" },
+        "rewardId": { "type": "string" },
+        "rewardTitle": { "type": "string" },
+        "originalPoints": { "type": "integer" },
+        "discountPercent": { "type": "integer" },
+        "finalPoints": { "type": "integer" },
+        "discountTitle": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "delivered", "rejected"] },
+        "parentNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["parentUid", "childId", "childUid", "rewardId", "rewardTitle", "originalPoints", "discountPercent", "finalPoints", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/member_links/{userId}": {
+      "schema": { "$ref": "#/entities/MemberLink" },
+      "description": "Single lookup mapping Google UID to family and role."
+    },
+    "/invite_codes/{code}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Random 8-char invite code lookup with zero PII."
+    },
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/Family" },
+      "description": "Family root document containing parentUid and linked daughter UIDs."
+    },
+    "/families/{familyId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/ParentSecurity" },
+      "description": "Parent-only security verifier document."
+    },
+    "/families/{familyId}/join_requests/{requesterUid}": {
+      "schema": { "$ref": "#/entities/JoinRequest" },
+      "description": "Child device pairing requests."
+    },
+    "/families/{familyId}/children/{childId}": {
+      "schema": { "$ref": "#/entities/ChildProfile" },
+      "description": "Strictly isolated child profiles for Jawa and Emma."
+    },
+    "/families/{familyId}/point_logs/{logId}": {
+      "schema": { "$ref": "#/entities/PointLog" },
+      "description": "Point award and deduction history per child."
+    },
+    "/families/{familyId}/rewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/RewardItem" },
+      "description": "Store gifts managed by parent."
+    },
+    "/families/{familyId}/discounts/{discountId}": {
+      "schema": { "$ref": "#/entities/DiscountCampaign" },
+      "description": "Percentage discounts for birthdays and occasions."
+    },
+    "/families/{familyId}/daily_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/DailyTask" },
+      "description": "Recurring daily tasks managed by parent."
+    },
+    "/families/{familyId}/task_completions/{completionId}": {
+      "schema": { "$ref": "#/entities/TaskCompletion" },
+      "description": "Daily task completion submissions awaiting parent approval."
+    },
+    "/families/{familyId}/redemptions/{orderId}": {
+      "schema": { "$ref": "#/entities/RedemptionOrder" },
+      "description": "Gift redemption requests submitted by children."
+    }
+  }
+}
